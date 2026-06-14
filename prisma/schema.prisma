@@ -1,0 +1,135 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+generator zod {
+  provider = "zod-prisma-types"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  email     String   @unique
+  name      String?
+  hasAccess Boolean  @map("has_access")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("users")
+}
+
+model Client {
+  id           Int      @id @default(autoincrement())
+  name         String   @unique
+  contactName  String?  @map("contact_name")
+  contactEmail String?  @map("contact_email")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at")
+
+  projects Project[]
+
+  @@map("clients")
+}
+
+model Tag {
+  id   Int      @id @default(autoincrement())
+  name String
+  type TagType?
+
+  projects Project[]
+
+  @@map("tags")
+}
+
+// The overall project for a client, which may have several moving parts (services)
+model Project {
+  id          Int      @id @default(autoincrement())
+  name        String
+  clientGoals String?  @map("client_goals") // What the client wants/wants to overcome 
+  ourSolution String?  @map("our_solution") // A high-level description of what we are doing/have done to solve the problem
+  status      Status   @default(ACTIVE)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  apiKey   String    @unique
+  clientId Int       @map("client_id")
+  client   Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  tags     Tag[]
+  services Service[]
+
+  @@map("projects")
+}
+
+// The actual program or service that runs
+// A task may be related to more than one project, but often, one project will simply have one service
+model Service {
+  id                     Int         @id @default(autoincrement())
+  name                   String      @unique
+  type                   ServiceType
+  description            String?
+  estimatedBillableHours Int?        @map("estimated_billable_hours")
+  maxWaitTime            Int?        @map("max_wait_time") // The max expected time for a run to finish (considered failure if exceeded) in minutes
+  heartbeatInterval      Int?        @map("heartbeat_interval")
+  failureAlertThreshold  Int         @default(1) @map("failure_alert_threshold")
+  devStart               DateTime?   @map("dev_start")
+  devFinished            DateTime?   @map("dev_finished")
+  createdAt              DateTime    @default(now()) @map("created_at")
+  updatedAt              DateTime    @updatedAt @map("updated_at")
+  status                 Status      @default(ACTIVE)
+
+  projectId Int     @map("project_id")
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  runs      Run[]
+
+  @@map("services")
+}
+
+model Run {
+  id           Int       @id @default(autoincrement())
+  status       RunStatus
+  errorMessage String?   @map("error_message") // can be any length by default
+  timeBegan    DateTime  @map("time_began")
+  timeEnded    DateTime? @map("time_ended")
+  otelUrl      String?   @map("otel_url")
+  runToken     String    @db.Uuid
+
+  serviceId Int     @map("service_id")
+  service   Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@unique([runToken])
+  @@index([status], type: Hash) // Hash type only allows = and <> comparisons, but that suits our purposes (much faster)
+  @@map("runs")
+}
+
+enum TagType {
+  PRIORITY
+  INTERNAL_STATUS
+  COMPLEXITY
+}
+
+enum ServiceType {
+  PIPELINE
+  WEB_APP
+  STANDALONE_INTEGRATION
+}
+
+enum Status {
+  ACTIVE
+  INACTIVE
+}
+
+enum RunStatus {
+  RUNNING
+  SUCCESS
+  FAIL
+  INFERRED_FAIL // if the operation breaches, e.g., a time cap, it can be marked as failed
+}
